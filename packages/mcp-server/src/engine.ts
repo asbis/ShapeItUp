@@ -545,6 +545,12 @@ export interface EngineStatus {
   timings?: Record<string, number>;
   warnings?: string[];
   /**
+   * What the script printed through `console.*` during this run, bounded
+   * (see core's createScriptConsole). Set on failures too — a script's own
+   * logging is most useful when it threw. Absent when it printed nothing.
+   */
+  consoleOutput?: string[];
+  /**
    * False when BRepCheck flagged at least one rendered part as invalid
    * (non-manifold shell, self-intersection, open topology). When false, the
    * formatted status headline flips from "Render SUCCESS" to
@@ -1024,7 +1030,8 @@ export async function executeShapeFile(
    * Tessellation-time policy override. Used by `export_shape` when the caller
    * asks for a BOM sidecar — BOM rows need real volume / mass, which cost the
    * ~200 ms/part OCCT measurement. Default undefined → `core.execute` picks
-   * its own (currently `"bbox"`), so normal renders keep their fast path.
+   * its own: `"full"` for a single part or a declared material, otherwise
+   * `"bbox"`, so assemblies keep their fast path.
    */
   opts?: {
     partStats?: "none" | "bbox" | "full";
@@ -1320,7 +1327,12 @@ export async function executeShapeFile(
     // Thread the caller's `partStats` override (when supplied) into core's
     // streaming options. Only `"full"` is observably more expensive, so
     // callers opt in explicitly — e.g. the BOM sidecar path in export_shape.
-    const streaming = opts?.partStats ? { partStats: opts.partStats } : undefined;
+    // Without an override, a single-part result is still measured in full:
+    // that is one OCCT measurement, and it is what puts volume, area and the
+    // real centre of mass into create_shape / get_render_status.
+    const streaming = opts?.partStats
+      ? { partStats: opts.partStats }
+      : { measureSinglePart: true };
     const result = await core.execute(js, paramOverrides, streaming);
     lastParts = result.parts;
     lastFileName = absPath;
@@ -1448,6 +1460,7 @@ export async function executeShapeFile(
       hasRemovedMaterial,
       cutAtCallCount: cutAtCallCount > 0 ? cutAtCallCount : undefined,
       cutAtFailedCount: cutAtCallCount > 0 ? cutAtFailedCount : undefined,
+      consoleOutput: result.consoleOutput.length > 0 ? result.consoleOutput : undefined,
       timestamp: new Date().toISOString(),
     };
     writeStatusFile(successStatus, globalStorageDir);
@@ -1465,6 +1478,8 @@ export async function executeShapeFile(
     // can specialize. Fall back to `undefined` when the source isn't
     // available — hint generator just uses the generic multi-cause copy.
     status.hint = inferErrorHint(status.error, status.operation, status.stack, code);
+    const consoleOutput = core.lastConsoleOutput();
+    if (consoleOutput.length > 0) status.consoleOutput = consoleOutput;
 
     // Bug #1: OCCT exceptions (thread ops especially) poison the WASM heap —
     // Emscripten's handle table is corrupted on the C++-exception path, and
@@ -2172,7 +2187,7 @@ export function inferErrorHint(
   // Null shape handed to an operation — usually means a cut consumed the
   // whole shape or a variable got reassigned/deleted.
   if (/Standard_NullObject/i.test(msg)) {
-    return `An operation received a null shape — this often means a boolean cut consumed the shape entirely, or a variable was reassigned. Add \`console.log\` around the failing call to confirm the shape is still valid.`;
+    return `An operation received a null shape — this often means a boolean cut consumed the shape entirely, or a variable was reassigned. Add \`console.log\` around the failing call to confirm the shape is still valid — its output appears under "Console output" in the result.`;
   }
 
   // Parameter-out-of-range: revolve angle in radians, fillet radius > edge,

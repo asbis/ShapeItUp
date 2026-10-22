@@ -1070,7 +1070,21 @@ declare abstract class Finder<Type, FilterType> {
      *
      * @category Filter Combination
      */
-    and(findersList: ((f: this) => this)[]): this;
+    // ShapeItUp typings note: the runtime patch in
+    // packages/core/src/stdlib/finder-patch.ts also accepts a single callback.
+    and(findersList: ((f: this) => this)[] | ((f: this) => this)): this;
+    /**
+     * Keep what the chain so far keeps OR what the callback(s) keep. Filters
+     * chained after it AND with that union.
+     *
+     * ShapeItUp addition (packages/core/src/stdlib/finder-patch.ts) — not in
+     * upstream Replicad. Unlike {@link either}, which adds one more AND-ed
+     * filter, `e.inDirection("X").or(e2 => e2.inDirection("Y"))` keeps both
+     * the X and the Y edges.
+     *
+     * @category Filter Combination
+     */
+    or(findersList: ((f: this) => this)[] | ((f: this) => this)): this;
     /**
      * Invert the result of a particular finder
      *

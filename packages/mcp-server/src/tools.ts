@@ -864,8 +864,21 @@ export function partExtendsBelowBed(opts: {
   return true;
 }
 
+/**
+ * The script's own `console.*` output. Without this a `console.log` went to the
+ * MCP server's stderr, and a try/catch that logged its error and carried on
+ * read as a clean success.
+ */
+function formatConsoleOutput(status: EngineStatus): string {
+  const lines = Array.isArray(status.consoleOutput)
+    ? status.consoleOutput.filter((l): l is string => typeof l === "string")
+    : [];
+  return lines.length ? `\nConsole output:\n${lines.map((l) => `  ${l}`).join("\n")}` : "";
+}
+
 export function formatStatusText(status: EngineStatus, verbosity: "summary" | "full" = "summary"): string {
   const lastShot = formatLastScreenshotLine(status);
+  const consoleOutput = formatConsoleOutput(status);
   if (!status.success) {
     const hint = status.hint ? `\nHint: ${status.hint}` : "";
     const operation = status.operation ? `\nFailed operation: ${status.operation}` : "";
@@ -895,7 +908,7 @@ export function formatStatusText(status: EngineStatus, verbosity: "summary" | "f
     const resetNote = status.engineReset
       ? `\nEngine was re-initialized after a WASM exception. Next call will take ~500ms.`
       : "";
-    return `Render FAILED\nError: ${status.error}${hint}${operation}${stack}${resetNote}\nFile: ${status.fileName || "unknown"}\nTip: call get_preview to view the last successful render for visual comparison (the PNG is NOT overwritten on failure).${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
+    return `Render FAILED\nError: ${status.error}${hint}${operation}${stack}${resetNote}${consoleOutput}\nFile: ${status.fileName || "unknown"}\nTip: call get_preview to view the last successful render for visual comparison (the PNG is NOT overwritten on failure).${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
   }
   const parts = status.partNames?.length ? `\nParts: ${status.partNames.join(", ")}` : "";
   const paramEntries = status.currentParams ? Object.entries(status.currentParams) : [];
@@ -1005,9 +1018,9 @@ export function formatStatusText(status: EngineStatus, verbosity: "summary" | "f
   if (geomInvalid) {
     // Hoist the warnings block above stats so the structural problem is the
     // first thing the reader sees, not an otherwise-normal-looking summary.
-    return `${headline}\nFile: ${status.fileName || "unknown"}${warnings}\nStats: ${status.stats}${parts}${bbox}${material}${properties}${belowZeroWarn}${currentParams}${timings}${cutAtSummary}${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
+    return `${headline}\nFile: ${status.fileName || "unknown"}${warnings}\nStats: ${status.stats}${parts}${bbox}${material}${properties}${belowZeroWarn}${currentParams}${timings}${cutAtSummary}${consoleOutput}${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
   }
-  return `${headline}\nFile: ${status.fileName || "unknown"}\nStats: ${status.stats}${parts}${bbox}${material}${properties}${belowZeroWarn}${currentParams}${timings}${warnings}${cutAtSummary}${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
+  return `${headline}\nFile: ${status.fileName || "unknown"}\nStats: ${status.stats}${parts}${bbox}${material}${properties}${belowZeroWarn}${currentParams}${timings}${warnings}${cutAtSummary}${consoleOutput}${lastShot}\nTime: ${status.timestamp}${getVersionTag()}`;
 }
 
 /**
@@ -4427,7 +4440,7 @@ export function registerTools(server: McpServer) {
 
   server.tool(
     "tune_params",
-    "Re-execute an existing .shape.ts with ephemeral `params` overrides WITHOUT modifying the file — the file on disk is untouched. Returns the same stats as get_render_status (volume, surface area, bounding box, timings, warnings) so agents can binary-search a design constraint (target volume, bounding box, mass, fit tolerance) before committing the winning value with modify_shape. Pass `captureScreenshot: true` to also render a PNG of the tuned configuration through the bundled headless SVG pipeline (runs standalone; the ShapeItUp VSCode extension, when open, will also reflect the render in its interactive viewer). Pass `persist: true` to also write the override map to a `.shapeitup-params.json` sidecar next to the file so every later execution (render_preview, open_shape, export_shape, etc.) picks them up automatically; clear with `clear_params`.",
+    "Re-execute an existing .shape.ts with ephemeral `params` overrides WITHOUT modifying the file — the file on disk is untouched. Returns the same stats as get_render_status (bounding box, timings, warnings, console output, and volume / surface area for a single part or a script that exports a `material`) so agents can binary-search a design constraint (target volume, bounding box, mass, fit tolerance) before committing the winning value with modify_shape. Pass `captureScreenshot: true` to also render a PNG of the tuned configuration through the bundled headless SVG pipeline (runs standalone; the ShapeItUp VSCode extension, when open, will also reflect the render in its interactive viewer). Pass `persist: true` to also write the override map to a `.shapeitup-params.json` sidecar next to the file so every later execution (render_preview, open_shape, export_shape, etc.) picks them up automatically; clear with `clear_params`.",
     {
       filePath: z.string().describe("Path to the .shape.ts file. Absolute paths pass through; relative paths are resolved by probing each heartbeat-reported VSCode workspace root (first existing match wins), else anchored to process.cwd()."),
       params: z.record(z.string(), z.union([z.number(), z.boolean(), z.string()])).describe("Map of param name → override value. Only listed params are overridden; others fall back to the file's declared defaults. Accepts numbers, booleans, and strings so enum-style switches (`{ finish: \"satin\" }`) and feature flags (`{ useHeatSet: true }`) work alongside the usual numeric dimensions."),
@@ -5287,7 +5300,7 @@ export function registerTools(server: McpServer) {
 
   server.tool(
     "get_render_status",
-    "Get the result of the last shape render — whether it succeeded or failed, with stats, geometric properties (volume, area, center of mass, mass when material is exported), and bounding box. Reads the shared status file, which both MCP-driven and VSCode-driven renders write to. Includes currentParams — the resolved values of every exported param, so you don't need to re-read the file to inspect parameter state. For multi-part assemblies, returns per-part stats (name, volume, surface area, center of mass, bounding box, mass) — no separate list_parts tool needed.",
+    "Get the result of the last shape render — whether it succeeded or failed, with stats, geometric properties, bounding box, and what the script printed with console.log / console.warn (last 100 lines, failed renders included). Volume, surface area and center of mass are measured when the result is a single part; for a multi-part assembly only when the script exports a `material`, which also gives mass. For an assembly without one, `export_shape` with `bom: true` reports each part's volume. Reads the shared status file, which both MCP-driven and VSCode-driven renders write to. Includes currentParams — the resolved values of every exported param, so you don't need to re-read the file to inspect parameter state. For multi-part assemblies, returns per-part stats (name, bounding box, and volume, surface area, center of mass and mass when measured) — no separate list_parts tool needed.",
     {},
     safeHandler("get_render_status", async () => {
       const statusFile = join(GLOBAL_STORAGE, "shapeitup-status.json");
@@ -6470,7 +6483,7 @@ export function registerTools(server: McpServer) {
 
   server.tool(
     "verify_shape",
-    "Single-call inspection bundle: executes the shape ONCE and runs any combination of geometry, collision, and joint checks against that single execution. Faster than calling describe_geometry → check_collisions → validate_joints separately (each of those re-executes the shape). Returns a structured JSON report with one section per requested check plus a top-level `ok` flag and `summary`. Pick `checks` to scope the work; per-check options are prefixed (geometryFormat, collisionTolerance, jointTolerance, etc.). Use the individual tools for one-off queries; use this when verifying an assembly comprehensively.",
+    "Single-call inspection bundle: executes the shape ONCE and runs any combination of geometry, collision, and joint checks against that single execution. Faster than calling describe_geometry → check_collisions → validate_joints separately (each of those re-executes the shape). Returns a structured JSON report with one section per requested check plus a top-level `ok` flag and `summary`. Pick `checks` to scope the work; per-check options are prefixed (geometryFormat, collisionTolerance, jointTolerance, etc.). Use the individual tools for one-off queries; use this when verifying an assembly comprehensively. The report has no volume or mass: get_render_status shows them for the render this call makes (a single part, or a script that exports a `material`).",
     {
       filePath: z.string().optional().describe("Path to the .shape.ts file. Mutually exclusive with `code`."),
       code: z.string().optional().describe("Inline .shape.ts source — written to a temp file, executed, then deleted. Use `workingDir` for relative-import resolution. Mutually exclusive with `filePath`."),
@@ -7862,7 +7875,9 @@ EdgeFinder + FaceFinder:
 .containsPoint([x,y,z])
 .atDistance(d, point?)
 .atAngleWith(dir, angle?)
-.and(fn), .or(fn), .not(fn)        — compose predicates
+.and(fn | [fn, ...]), .not(fn)     — compose predicates
+.or(fn)                            — the chain so far OR fn; later filters AND with the union
+.either([fn, ...])                 — Replicad's OR: one more AND-ed filter, so use it on a bare finder
 
 EdgeFinder only:
 .ofLength(len)                     — length, or circumference for CIRCLE

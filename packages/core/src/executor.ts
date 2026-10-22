@@ -240,6 +240,127 @@ export function rewriteImports(js: string): string {
   return code;
 }
 
+/** Lines of script console output kept per execution — the newest win. */
+export const SCRIPT_CONSOLE_MAX_LINES = 100;
+/** Characters kept per console line; longer lines end in "…". */
+export const SCRIPT_CONSOLE_MAX_LINE_CHARS = 500;
+
+/**
+ * The `console` a script sees, plus what it printed.
+ *
+ * Agents drive scripts through MCP tools, where the real console is the
+ * server's stderr — a `console.log` there reached nobody, and a try/catch that
+ * logged its error looked exactly like success. The stand-in keeps the lines so
+ * the tool result can show them, and still forwards every call to the real
+ * console, so the VS Code worker's DevTools output is unchanged.
+ */
+export interface ScriptConsole {
+  console: Console;
+  /** Captured lines, oldest first, led by a "… N earlier lines dropped" note when the cap was hit. */
+  lines(): string[];
+}
+
+export function createScriptConsole(target: Console = globalThis.console): ScriptConsole {
+  const kept: string[] = [];
+  let dropped = 0;
+  const record = (prefix: string, args: unknown[]) => {
+    let text: string;
+    try {
+      text = args.map((a) => formatConsoleValue(a, 0)).join(" ");
+    } catch {
+      text = "[unprintable]";
+    }
+    for (const raw of text.split("\n")) {
+      const line = prefix + raw;
+      kept.push(
+        line.length > SCRIPT_CONSOLE_MAX_LINE_CHARS
+          ? `${line.slice(0, SCRIPT_CONSOLE_MAX_LINE_CHARS - 1)}…`
+          : line,
+      );
+      if (kept.length > SCRIPT_CONSOLE_MAX_LINES) {
+        kept.shift();
+        dropped++;
+      }
+    }
+  };
+  const forward = (name: string, args: unknown[]) => {
+    const fn = (target as any)?.[name];
+    if (typeof fn === "function") {
+      try {
+        fn.apply(target, args);
+      } catch {}
+    }
+  };
+  const captured: Record<string, (...args: unknown[]) => void> = {};
+  const prefixes: Record<string, string> = {
+    log: "", info: "", debug: "", dir: "", table: "",
+    warn: "[warn] ", error: "[error] ", trace: "[trace] ",
+  };
+  for (const [name, prefix] of Object.entries(prefixes)) {
+    captured[name] = (...args: unknown[]) => {
+      record(prefix, args);
+      forward(name, args);
+    };
+  }
+  captured.assert = (condition?: unknown, ...args: unknown[]) => {
+    if (!condition) record("[error] ", args.length ? ["Assertion failed:", ...args] : ["Assertion failed"]);
+    forward("assert", [condition, ...args]);
+  };
+  // Anything not captured (time, group, count, ...) goes straight through.
+  const stand = new Proxy(target, {
+    get(t, prop) {
+      if (typeof prop === "string" && prop in captured) return captured[prop];
+      const v = (t as any)[prop];
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+  return {
+    console: stand,
+    lines: () => (dropped > 0 ? [`… ${dropped} earlier line${dropped === 1 ? "" : "s"} dropped`, ...kept] : [...kept]),
+  };
+}
+
+/**
+ * Render one console argument without walking into a live OCCT object: a
+ * replicad shape holds the whole WASM module, so naive serialisation of
+ * `console.log(shape)` would try to stringify hundreds of MB of heap.
+ */
+function formatConsoleValue(v: unknown, depth: number): string {
+  if (typeof v === "string") return depth === 0 ? v : JSON.stringify(v);
+  if (v === null || v === undefined || typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "bigint") return `${v}n`;
+  if (typeof v === "symbol") return v.toString();
+  if (typeof v === "function") return `[Function${v.name ? `: ${v.name}` : ""}]`;
+  if (v instanceof Error) return `${v.name}: ${v.message}`;
+  if (ArrayBuffer.isView(v)) {
+    const len = (v as unknown as { length?: number }).length ?? v.byteLength;
+    return `${v.constructor.name}(${len})`;
+  }
+  const MAX_ITEMS = 20;
+  if (Array.isArray(v)) {
+    if (depth >= 3) return `[Array(${v.length})]`;
+    const items = v.slice(0, MAX_ITEMS).map((x) => formatConsoleValue(x, depth + 1));
+    if (v.length > MAX_ITEMS) items.push(`… ${v.length - MAX_ITEMS} more`);
+    return `[${items.join(", ")}]`;
+  }
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) {
+    // Class instances: name it, plus replicad's own one-line summary where it
+    // has one (Vector, BoundingBox, Edge, ...).
+    const name = proto?.constructor?.name || "Object";
+    let repr: unknown;
+    try {
+      repr = (v as { repr?: unknown }).repr;
+    } catch {}
+    return typeof repr === "string" ? `${name}(${repr})` : `[${name}]`;
+  }
+  if (depth >= 3) return "{…}";
+  const entries = Object.entries(v as Record<string, unknown>);
+  const shown = entries.slice(0, MAX_ITEMS).map(([k, x]) => `${k}: ${formatConsoleValue(x, depth + 1)}`);
+  if (entries.length > MAX_ITEMS) shown.push(`… ${entries.length - MAX_ITEMS} more`);
+  return shown.length ? `{ ${shown.join(", ")} }` : "{}";
+}
+
 /**
  * Execute a user .shape.ts script (already transpiled/bundled to JS).
  *
@@ -273,6 +394,11 @@ export function executeScript(
    * engine use, since they can't add a parameter to `core.execute()`.
    */
   fileName?: string,
+  /**
+   * The `console` the script's code resolves to — see {@link createScriptConsole}.
+   * Defaults to the real one.
+   */
+  scriptConsole?: Console,
 ): {
   result: any;
   params: ParamDef[];
@@ -318,8 +444,10 @@ export function executeScript(
   // on the skill-docs-recommended "export default main alongside named
   // factory" pattern, i.e. it punished correct usage.
 
+  // `console` is a parameter so the script's code (local imports included)
+  // binds to the stand-in lexically, without touching the global one.
   const wrapped = `
-    return (function(__replicad__, __shapeitup__, __paramOverrides__) {
+    return (function(__replicad__, __shapeitup__, __paramOverrides__, console) {
       function highlightFinder(__shape__, __finder__, __opts__) {
         __opts__ = __opts__ || {};
         var matches = __finder__.find(__shape__);
@@ -465,7 +593,7 @@ export function executeScript(
       }
 
       return { result: __result__, params: __params__, declaredParams: __declaredParams__, material: __material__, config: __config__, sim: __sim__ };
-    })(__replicadExports__, __shapeitupExports__, __paramOverrides__);
+    })(__replicadExports__, __shapeitupExports__, __paramOverrides__, __console__);
   `;
 
   // Prepend the V8 `sourceURL` pragma so stack traces from user code are
@@ -486,6 +614,7 @@ export function executeScript(
     "__replicadExports__",
     "__shapeitupExports__",
     "__paramOverrides__",
+    "__console__",
     wrappedWithSource
   );
   const {
@@ -498,7 +627,8 @@ export function executeScript(
   } = fn(
     replicadExports,
     shapeitupExports,
-    paramOverrides || null
+    paramOverrides || null,
+    scriptConsole ?? globalThis.console
   );
 
   // Resolve the script-level `export const material = ...` via the shared

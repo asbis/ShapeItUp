@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  createScriptConsole,
   executeScript,
+  SCRIPT_CONSOLE_MAX_LINES,
+  SCRIPT_CONSOLE_MAX_LINE_CHARS,
   extractConfigStatic,
   extractExpectedContactsStatic,
   extractParamsStatic,
@@ -1398,5 +1401,97 @@ describe("executeScript — declared vs effective params", () => {
   it("omits it when the override happens to equal the declared value", () => {
     const { params } = executeScript(js, {}, {}, { width: 80 });
     expect("declared" in params[0]!).toBe(false);
+  });
+});
+
+// A script's console.log used to go only to the host's console — the MCP
+// server's stderr, where no agent sees it.
+describe("executeScript — script console capture", () => {
+  /** A real-console stand-in that records what was forwarded to it. */
+  const sink = () => {
+    const calls: Array<[string, unknown[]]> = [];
+    const target = new Proxy({} as Console, {
+      get: (_t, name) => (...args: unknown[]) => { calls.push([String(name), args]); },
+    });
+    return { target, calls };
+  };
+
+  it("captures the script's console calls and still forwards them", () => {
+    const { target, calls } = sink();
+    const sc = createScriptConsole(target);
+    const js = `
+      function main() {
+        console.log("width", 40, { ok: true });
+        try { throw new Error("no edges matched"); }
+        catch (e) { console.warn("fillet skipped:", e); }
+        console.error("boom");
+        return 1;
+      }
+      export { main as default };
+    `;
+    executeScript(js, {}, {}, undefined, undefined, sc.console);
+    expect(sc.lines()).toEqual([
+      "width 40 { ok: true }",
+      "[warn] fillet skipped: Error: no edges matched",
+      "[error] boom",
+    ]);
+    expect(calls.map(([name]) => name)).toEqual(["log", "warn", "error"]);
+  });
+
+  it("keeps what was printed before the script threw", () => {
+    const sc = createScriptConsole(sink().target);
+    const js = `
+      function main() {
+        console.log("before");
+        throw new Error("after");
+      }
+      export { main as default };
+    `;
+    expect(() => executeScript(js, {}, {}, undefined, undefined, sc.console)).toThrow("after");
+    expect(sc.lines()).toEqual(["before"]);
+  });
+
+  it("keeps the newest lines and says how many it dropped", () => {
+    const sc = createScriptConsole(sink().target);
+    for (let i = 0; i < SCRIPT_CONSOLE_MAX_LINES + 5; i++) sc.console.log(`line ${i}`);
+    const lines = sc.lines();
+    expect(lines[0]).toBe("… 5 earlier lines dropped");
+    expect(lines).toHaveLength(SCRIPT_CONSOLE_MAX_LINES + 1);
+    expect(lines.at(-1)).toBe(`line ${SCRIPT_CONSOLE_MAX_LINES + 4}`);
+  });
+
+  it("splits multi-line messages and cuts long lines", () => {
+    const sc = createScriptConsole(sink().target);
+    sc.console.log("a\nb");
+    sc.console.log("x".repeat(SCRIPT_CONSOLE_MAX_LINE_CHARS + 50));
+    const lines = sc.lines();
+    expect(lines.slice(0, 2)).toEqual(["a", "b"]);
+    expect(lines[2]).toHaveLength(SCRIPT_CONSOLE_MAX_LINE_CHARS);
+    expect(lines[2]!.endsWith("…")).toBe(true);
+  });
+
+  it("names class instances instead of walking into them", () => {
+    const sc = createScriptConsole(sink().target);
+    class Solid { oc = { HEAPU8: new Uint8Array(1 << 20) }; }
+    class Vector { get repr() { return "x: 1, y: 2, z: 3"; } }
+    sc.console.log(new Solid(), new Vector(), [1, [2, [3, [4]]]], new Float32Array(3));
+    expect(sc.lines()).toEqual(["[Solid] Vector(x: 1, y: 2, z: 3) [1, [2, [3, [Array(1)]]]] Float32Array(3)"]);
+  });
+
+  it("records a failed console.assert only", () => {
+    const sc = createScriptConsole(sink().target);
+    sc.console.assert(true, "fine");
+    sc.console.assert(false, "wall too thin");
+    expect(sc.lines()).toEqual(["[error] Assertion failed: wall too thin"]);
+  });
+
+  it("uses the real console when none is passed", () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      executeScript(`function main() { console.log("hi"); return 1; }\nexport { main as default };`, {}, {});
+      expect(spy).toHaveBeenCalledWith("hi");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

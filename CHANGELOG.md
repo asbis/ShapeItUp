@@ -9,6 +9,38 @@ Releases 1.17.0–1.24.0 are described only in their
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project follows semantic versioning at the extension level.
 
+## [1.31.0] - 2026-10-22
+
+Extension `1.31.0` / mcp-server `1.31.0` — three things benchmark agents hit
+while building parts through the MCP tools.
+
+### Added
+- **A script's `console.log` / `console.warn` now reaches the tool result.**
+  It used to go to the MCP server's stderr, so nobody saw it, and a
+  try/catch that logged its error and carried on read as a clean success.
+  `create_shape`, `modify_shape`, `preview_shape`, `tune_params` and
+  `get_render_status` now end with a `Console output:` block holding the last
+  100 lines (500 characters each), and failed renders include whatever the
+  script printed before it threw. The VS Code viewer is unchanged: every call
+  still reaches the real console too.
+
+### Fixed
+- **`.or()` on an edge or face finder threw `or is not a function`.** The
+  `finders` API reference taught `e.inDirection("X").or(e2 =>
+  e2.inDirection("Y"))`, but Replicad only has `.either([...])`, and that
+  ANDs with the chain before it, so the same line written with `either`
+  matches nothing. `.or()` now exists on EdgeFinder, FaceFinder and
+  CornerFinder and keeps the chain so far OR the callback, as the reference
+  reads. It takes a callback or an array, like `.and()`. The bundled editor
+  typings declare it and the single-callback `.and()`.
+- **`get_render_status` promised a volume it did not report.** Without a
+  declared material, renders skipped OCCT measurement, so the only way to
+  learn a part's volume was `export_shape { bom: true }`. A single-part
+  result is now always measured (volume, surface area, centre of mass); on
+  the examples this cost nothing measurable. Assemblies keep the fast path,
+  and the `get_render_status`, `tune_params` and `verify_shape` descriptions
+  now say when volume is reported and how to get it otherwise.
+
 ## [1.30.1] - 2026-10-12
 
 Extension `1.30.1` / mcp-server `1.30.1` — Codex setup docs and three fixes.
