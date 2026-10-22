@@ -9,6 +9,28 @@ Releases 1.17.0–1.24.0 are described only in their
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project follows semantic versioning at the extension level.
 
+## [1.31.0] - 2026-10-22
+
+Extension `1.31.0` / mcp-server `1.31.0` — STEP import.
+
+### Added
+- **Scripts can load an existing STEP file and edit it.** A `.shape.ts` can
+  `import part from "./input.step"` (`.step` / `.stp`, either case); every
+  bundler — the MCP engine, the VS Code extension and the serve host — inlines
+  the file as a `Uint8Array`. `importStep(bytes)` from `"shapeitup"` turns
+  those bytes into a shape synchronously, so it works inside `main()`, and the
+  result cuts, fuses and exports like any other shape. Editing the STEP file
+  re-renders the script. Editor typings declare `*.step` / `*.stp` modules, so
+  the import type-checks. Documented in `get_api_reference` (`stdlib`,
+  `export`) and the skill.
+
+### Fixed
+- **An `async main()` failed with "main() must return one of …"**, which said
+  nothing about the cause. `main()` runs synchronously, so an async main, or
+  Replicad's async `importSTEP()` returned directly, now fails with "main()
+  returned a Promise" and points at `importStep`. The abandoned Promise's
+  rejection is silenced instead of surfacing later as an unhandled one.
+
 ## [1.30.1] - 2026-10-12
 
 Extension `1.30.1` / mcp-server `1.30.1` — Codex setup docs and three fixes.

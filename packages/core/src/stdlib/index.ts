@@ -21,6 +21,7 @@ import { Part, joint, jointAt, part, faceAt, shaftAt, boreAt } from "./parts";
 import { mate, assemble, subassembly, stack, stackOnZ, entries, symmetricPair, debugJoints, highlightJoints, composeAssembly } from "./assembly";
 import { cylinder, rod } from "./cylinder";
 import { box, prism, plate, wall } from "./shapes";
+import { importStep } from "./step";
 // `plates` is a small namespace containing the plate-shaped helper(s). Kept
 // separate from the top-level `plate` export so user scripts can reach either
 // (`plates.plate({...})` mirrors `holes.through(...)` / `motors.nema17()`).
@@ -63,6 +64,9 @@ export type { Placement } from "./patterns";
 // Re-exported so a script that wants the measurements behind a Combine
 // warning can type its callback without reaching into the module.
 export type { CombineOp, CombineOptions, CombineStats } from "./booleans";
+
+// The argument type of `importStep`, for scripts that wrap it.
+export type { StepSource } from "./step";
 
 // User-facing view of the standards namespace. Unknown-key reads throw with
 // a did-you-mean suggestion so `standards.NEMA17.pilotDiameter` (typo for
@@ -138,6 +142,7 @@ export {
   gears,
   pins,
   cradles,
+  importStep,
 };
 
 /**
@@ -200,6 +205,7 @@ export const shapeitupStdlib = {
   gears,
   pins,
   cradles,
+  importStep,
   standards,
 };
 

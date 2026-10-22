@@ -28,7 +28,7 @@ import {
   type Core,
   type ExecutedPart,
 } from "@shapeitup/core";
-import { isOptionalReexportWarning, type ParamValue } from "@shapeitup/shared";
+import { isOptionalReexportWarning, SHAPE_BUNDLE_LOADERS, type ParamValue } from "@shapeitup/shared";
 import * as esbuild from "esbuild-wasm";
 
 // esbuild-wasm requires a one-shot initialize() before the first build().
@@ -1176,8 +1176,9 @@ export async function executeShapeFile(
       // FULL extension — map it explicitly to the TS loader. `.ts` remains
       // the default. Imported sibling `.shape` files (the form without the
       // trailing `.ts`, common in the skill docs) resolve via esbuild's
-      // module resolver and also need the loader override.
-      loader: { ".shape.ts": "ts", ".shape": "ts" },
+      // module resolver and also need the loader override. The shared map also
+      // loads `.step` / `.stp` as bytes for the stdlib's `importStep`.
+      loader: { ...SHAPE_BUNDLE_LOADERS },
       // Let a bare local import resolve to a sibling `.shape.ts`. Defaults come
       // FIRST so existing behavior is unchanged (`./needle-spec` → needle-spec.ts,
       // `./foo.shape` → foo.shape.ts via `.ts`); `.shape.ts` / `.shape` are
