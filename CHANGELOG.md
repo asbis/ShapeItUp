@@ -9,6 +9,24 @@ Releases 1.17.0–1.24.0 are described only in their
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project follows semantic versioning at the extension level.
 
+## [1.30.2] - 2026-10-22
+
+Extension `1.30.2` / mcp-server `1.30.2` — a centre of mass is only reported
+when it was measured.
+
+### Fixed
+- **The bounding-box centre was reported as the centre of mass.** Without a
+  declared material, renders skip OCCT measurement, and core then filled
+  each part's `centerOfMass` with its bounding-box centre. `create_shape` and
+  `get_render_status` printed that as `CoM=`: an L-bracket showed
+  `CoM=(0.00, 0.00, 17.50)` against a true `(0, -7.5, 10)`, so an agent
+  working out tipping or balance got a wrong answer that looked measured.
+  `centerOfMass` is now only set when the part was measured (a declared
+  `material`, or `partStats: "full"`). Otherwise the per-part row reads
+  `bbox centre=(…)`, and the viewer's parts panel shows "Bounds center" from
+  `boundsCenter`. The assembly centre of mass is unchanged. It is weighted
+  by measured volume, so it never included the estimate.
+
 ## [1.30.1] - 2026-10-12
 
 Extension `1.30.1` / mcp-server `1.30.1` — Codex setup docs and three fixes.

@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { validateSyntaxPure, detectPathDoubling, detectPathDoublingInfo, extractSignatures, safeHandler, computePartsLine, computeEffectiveMeshQuality, formatCollisionPairs, formatSweepCollisions, formatLastScreenshotLine, registerTools, getVersionTag, getViewerStatus, formatViewerBlock, partExtendsBelowBed, formatStatusText, workspaceMismatchWarning, type CollisionEntry, type SweepCollisionEntry } from "./tools.js";
-import type { EngineStatus } from "./engine.js";
+import { executeShapeFile, type EngineStatus } from "./engine.js";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // ---------------------------------------------------------------------------
 // Bug #6 — validate_syntax must trust .method() calls whose receiver was
@@ -1500,6 +1503,68 @@ describe("formatStatusText — geometry warning dedup", () => {
     expect(out).toContain("Alpha warn");
     expect(out).toContain("Beta warn");
   });
+});
+
+// An L-bracket's bounding-box centre is (0, 0, 17.5); its centre of mass is
+// (0, -7.5, 10). The default render used to print the first as `CoM=`, which
+// sends an agent reasoning about tipping or balance the wrong way. The second
+// part is only there because per-part rows print for assemblies.
+describe("formatStatusText — a centre of mass is only claimed when measured", () => {
+  const BRACKET = [
+    `import { drawRectangle, drawCircle } from "replicad";`,
+    `export default function main() {`,
+    `  const base = drawRectangle(60, 40).sketchOnPlane("XY").extrude(5);`,
+    `  const wall = drawRectangle(60, 5).sketchOnPlane("XY").extrude(35).translate(0, -17.5, 0);`,
+    `  const pin = drawCircle(2).sketchOnPlane("XY").extrude(10).translate(0, 10, 5);`,
+    `  return [`,
+    `    { shape: base.fuse(wall), name: "bracket" },`,
+    `    { shape: pin, name: "pin" },`,
+    `  ];`,
+    `}`,
+  ].join("\n");
+
+  const run = async (partStats?: "full") => {
+    const workdir = mkdtempSync(join(tmpdir(), "siu-com-"));
+    const storage = mkdtempSync(join(tmpdir(), "siu-com-storage-"));
+    try {
+      const entry = join(workdir, "bracket.shape.ts");
+      writeFileSync(entry, BRACKET);
+      const { status } = await executeShapeFile(entry, storage, undefined, partStats ? { partStats } : undefined);
+      expect(status.success).toBe(true);
+      return { status, text: formatStatusText(status) };
+    } finally {
+      rmSync(workdir, { recursive: true, force: true });
+      rmSync(storage, { recursive: true, force: true });
+    }
+  };
+
+  it("labels the bounding-box centre as such in a default render", async () => {
+    const { status, text } = await run();
+    const bracket = status.properties!.parts!.find((p) => p.name === "bracket")!;
+    expect(bracket.centerOfMass).toBeUndefined();
+    expect(status.properties!.centerOfMass).toBeUndefined();
+    expect(text).not.toContain("CoM=");
+    expect(text).not.toContain("center of mass");
+    expect(text).toMatch(/- bracket: .*bbox centre=\(0\.00, 0\.00, 17\.50\)/);
+  }, 60_000);
+
+  it("still reports the measured centre of mass, per part and aggregated, at partStats full", async () => {
+    const { status, text } = await run("full");
+    const bracket = status.properties!.parts!.find((p) => p.name === "bracket")!;
+    const [x, y, z] = bracket.centerOfMass!;
+    expect(x).toBeCloseTo(0, 3);
+    expect(y).toBeCloseTo(-7.5, 3);
+    expect(z).toBeCloseTo(10, 3);
+    // OCCT's x comes back as a hair below zero, so it prints "-0.00".
+    expect(text).toMatch(/- bracket: .*CoM=\(-?0\.00, -7\.50, 10\.00\)/);
+    expect(text).not.toContain("bbox centre");
+
+    // Volume-weighted over both bodies: 21000 mm³ at y = -7.5, a 2 mm pin at y = 10.
+    const pinVolume = Math.PI * 2 * 2 * 10;
+    const aggregate = status.properties!.centerOfMass!;
+    expect(aggregate[1]).toBeCloseTo((21000 * -7.5 + pinVolume * 10) / (21000 + pinVolume), 3);
+    expect(text).toContain("center of mass:");
+  }, 60_000);
 });
 
 describe("workspaceMismatchWarning — relative-dir routed to wrong workspace", () => {

@@ -327,7 +327,10 @@ interface PartInfo {
    * the point the written expression will.
    */
   boundsCenter?: [number, number, number];
-  /** Measured on the OCCT shape, not the mesh. Absent on degenerate geometry. */
+  /**
+   * Measured on the OCCT shape, not the mesh. Absent unless the core measured
+   * the part (a declared material), or when measurement failed.
+   */
   volume?: number;
   surfaceArea?: number;
   centerOfMass?: [number, number, number];
@@ -3180,7 +3183,8 @@ function updatePartsList() {
     const hasStats =
       part.volume !== undefined ||
       part.surfaceArea !== undefined ||
-      part.centerOfMass !== undefined;
+      part.centerOfMass !== undefined ||
+      part.boundsCenter !== undefined;
 
     const row = document.createElement("div");
     const armed =
@@ -3234,14 +3238,15 @@ function updatePartsList() {
     };
     if (part.volume !== undefined) addProp("Volume", formatVolume(part.volume));
     if (part.surfaceArea !== undefined) addProp("Surface", formatArea(part.surfaceArea));
-    if (part.centerOfMass) {
-      // Which centre this is depends on how the part was measured. Without
-      // volume the core took the cheap path and this is the bounding-box
-      // centre, which is NOT the centre of mass for anything asymmetric.
-      // Labelling both "Center" would quietly overstate one of them.
+    // The core only sets centerOfMass when it measured one; otherwise the
+    // nearest thing it has is the bounding-box centre, which is NOT the centre
+    // of mass for anything asymmetric. Labelling both "Center" would quietly
+    // overstate one of them.
+    const centre = part.centerOfMass ?? part.boundsCenter;
+    if (centre) {
       addProp(
-        part.volume === undefined ? "Bounds center" : "Center of mass",
-        part.centerOfMass.map((n) => formatNum(n, 1)).join(", "),
+        part.centerOfMass ? "Center of mass" : "Bounds center",
+        centre.map((n) => formatNum(n, 1)).join(", "),
         true,
       );
     }

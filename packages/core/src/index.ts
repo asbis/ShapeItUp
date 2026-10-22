@@ -774,7 +774,8 @@ export interface Core {
       meshQuality?: MeshQuality;
       /**
        * Issue #6: how much per-part measurement to do. Default is `"bbox"` —
-       * fast CoM from the AABB centre, volume / surfaceArea omitted. Pass
+       * no measurement, so volume / surfaceArea / centerOfMass are omitted
+       * (the AABB centre is always on `boundsCenter`). Pass
        * `"full"` only when the caller actually needs the OCCT-measured
        * numbers (e.g. an aggregator computing total mass / CoM).
        */
@@ -1344,9 +1345,9 @@ export async function initCore(
       (shouldAutoDegrade ? "preview" : "final");
     // Issue #6: gate per-part B-Rep measurement. On a 14-part assembly the
     // two measureShape*Properties calls together spent ~2.5 s on the hot
-    // path. Default `"bbox"` skips both and derives centerOfMass from the
-    // AABB centre — that's still a useful approximation for assembly
-    // aggregation, and per-part volume/surfaceArea rarely gets consumed.
+    // path. Default `"bbox"` skips both, so volume / surfaceArea /
+    // centerOfMass stay unmeasured — per-part volume/surfaceArea rarely gets
+    // consumed, and a guessed centre of mass is worse than none.
     // A declared material — script-level `export const material` OR a per-part
     // `material` on any returned part — is an explicit opt-in to mass
     // reporting, and mass needs the OCCT-measured volume that only "full"
@@ -1423,22 +1424,16 @@ export async function initCore(
           if (effectiveMaterial && typeof t.volume === "number") {
             t.mass = (effectiveMaterial.density * t.volume) / 1000;
           }
-        } else if (partStats === "bbox") {
-          // Cheap CoM: use the shape's AABB centre (O(1), no OCCT measure).
-          // volume / surfaceArea / mass stay omitted — callers who need
-          // exact numbers pass partStats: "full". Fall through silently if
-          // the shape has no usable bbox (MeshShape duck-type, test mocks).
-          const bounds = readBoundsSafe(shape);
-          if (bounds) {
-            t.centerOfMass = [
-              (bounds[0][0] + bounds[1][0]) / 2,
-              (bounds[0][1] + bounds[1][1]) / 2,
-              (bounds[0][2] + bounds[1][2]) / 2,
-            ];
-          }
         }
-        // partStats === "none": nothing to do. volume/surfaceArea/mass/CoM
-        // all stay undefined on the emitted part.
+        // partStats "bbox" / "none": nothing to measure. volume/surfaceArea/
+        // mass/centerOfMass all stay undefined on the emitted part.
+        //
+        // "bbox" used to fill centerOfMass with the AABB centre. That is not a
+        // centre of mass for anything asymmetric (an L-bracket's reads
+        // (0, 0, 17.5) against a true (0, -7.5, 10)), and every consumer
+        // printed it as one, so an agent reasoning about tipping got a wrong
+        // answer with no hint that it was a guess. The bbox centre is still on
+        // the part as `boundsCenter`, which tessellatePart sets at every level.
 
         // Face descriptors for viewer picking. Deliberately NOT gated on
         // partStats: that knob trades measurement cost against BOM numbers,

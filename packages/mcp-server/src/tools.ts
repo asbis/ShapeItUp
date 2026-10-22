@@ -5287,7 +5287,7 @@ export function registerTools(server: McpServer) {
 
   server.tool(
     "get_render_status",
-    "Get the result of the last shape render — whether it succeeded or failed, with stats, geometric properties (volume, area, center of mass, mass when material is exported), and bounding box. Reads the shared status file, which both MCP-driven and VSCode-driven renders write to. Includes currentParams — the resolved values of every exported param, so you don't need to re-read the file to inspect parameter state. For multi-part assemblies, returns per-part stats (name, volume, surface area, center of mass, bounding box, mass) — no separate list_parts tool needed.",
+    "Get the result of the last shape render — whether it succeeded or failed, with stats, geometric properties, and bounding box. Volume, area, center of mass and mass are measured only when the script exports a material; without one they are omitted, never estimated. Reads the shared status file, which both MCP-driven and VSCode-driven renders write to. Includes currentParams — the resolved values of every exported param, so you don't need to re-read the file to inspect parameter state. For multi-part assemblies, returns per-part stats (name, volume, surface area, center of mass, bounding box, mass; the bounding-box centre when no center of mass was measured) — no separate list_parts tool needed.",
     {},
     safeHandler("get_render_status", async () => {
       const statusFile = join(GLOBAL_STORAGE, "shapeitup-status.json");
@@ -7305,6 +7305,13 @@ function formatProperties(
       if (typeof p.mass === "number") bits.push(`mass=${fmt(p.mass)}g`);
       if (p.centerOfMass) bits.push(`CoM=${fmtPt(p.centerOfMass)}`);
       if (p.boundingBox) bits.push(`bbox=${fmt(p.boundingBox.x)}x${fmt(p.boundingBox.y)}x${fmt(p.boundingBox.z)}`);
+      // Where the part sits, for when nothing was measured. Named for what it
+      // is: on an L-bracket it is 10.6 mm from the real centre of mass, and it
+      // used to be printed as `CoM=`.
+      const { min, max } = p.boundingBox ?? {};
+      if (!p.centerOfMass && min && max) {
+        bits.push(`bbox centre=${fmtPt([(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2])}`);
+      }
       if (bits.length) lines.push(`  - ${p.name}: ${bits.join(", ")}`);
       // Printability: only surface the section when there's actually a
       // concern — clean parts (manifold + feature ≥ nozzle) stay silent so
