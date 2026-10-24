@@ -22,6 +22,7 @@ const BLOCK_VOLUME = 40 * 30 * 10;
 let oc: any;
 let rc: typeof import("replicad");
 let importStep: typeof import("./step.js").importStep;
+let writeStep: typeof import("../step-writer.js").writeStep;
 let shapeitupStdlib: typeof import("./index.js").shapeitupStdlib;
 let fixture: Uint8Array;
 
@@ -30,6 +31,7 @@ beforeAll(async () => {
   rc = await import("replicad");
   rc.setOC(oc);
   ({ importStep } = await import("./step.js"));
+  ({ writeStep } = await import("../step-writer.js"));
   ({ shapeitupStdlib } = await import("./index.js"));
   fixture = new Uint8Array(readFileSync(FIXTURE));
 }, 120_000);
@@ -65,14 +67,15 @@ describe("importStep", () => {
     expect(vol(importStep(new TextDecoder().decode(fixture)))).toBeCloseTo(BLOCK_VOLUME, 1);
   });
 
-  it("round-trips a multi-body export as a compound", async () => {
+  it("round-trips a multi-body export as a compound", () => {
     const a = rc.drawRectangle(10, 10).sketchOnPlane("XY").extrude(10);
     const b = rc.drawRectangle(10, 10).sketchOnPlane("XY").extrude(10).translate(30, 0, 0);
-    const blob = rc.exportSTEP([
-      { shape: a, name: "a" },
-      { shape: b, name: "b" },
-    ]);
-    const shape = importStep(new Uint8Array(await blob.arrayBuffer()));
+    const shape = importStep(
+      writeStep(oc, [
+        { shape: a, name: "a" },
+        { shape: b, name: "b" },
+      ]),
+    );
     expect(shape.constructor.name).toBe("Compound");
     expect(vol(shape)).toBeCloseTo(2000, 1);
   });

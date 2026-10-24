@@ -9,6 +9,23 @@ Releases 1.17.0–1.24.0 are described only in their
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 project follows semantic versioning at the extension level.
 
+## [1.31.1] - 2026-10-24
+
+Extension `1.31.1` / mcp-server `1.31.1` — STEP export no longer crashes the
+next run.
+
+### Fixed
+- **The render after a STEP export could crash OpenCascade** with "memory
+  access out of bounds", most often when that render rebundled because a local
+  import had changed (about 4 runs in 5). One MCP process doing export → next
+  file, as a benchmark run does, hit it every few files. Replicad's
+  `exportSTEP` frees its STEP work session twice once the garbage collector
+  gets to it: directly, and again through the refcounted handle the writer
+  shares. ShapeItUp now writes STEP itself with one owner per OpenCascade
+  object and frees them all before returning. The file is the same as before.
+  This covers `export_shape`, the viewer's STEP button, and scripts that call
+  `exportSTEP` themselves.
+
 ## [1.31.0] - 2026-10-22
 
 Extension `1.31.0` / mcp-server `1.31.0` — STEP import.

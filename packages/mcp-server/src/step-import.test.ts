@@ -15,11 +15,8 @@ const hole = (r: number) => Math.PI * r * r * 10;
 // The editing flow end to end, through the engine calls `export_shape` makes:
 // esbuild-wasm inlines the STEP's bytes, the executor hands them to the
 // stdlib's `importStep`, OCCT cuts, and the result goes back out as STEP.
-//
-// The export runs LAST and nothing executes after it. Replicad's exportSTEP
-// leaves the OCCT heap in a state that an execution which rebundles can trip
-// over ("memory access out of bounds", intermittently, with or without STEP
-// imports involved). That is a separate bug; these tests must not depend on it.
+// The export runs first on purpose, so the rebundle below follows an export:
+// that used to crash OCCT (see export-rebundle.test.ts).
 describe("STEP import — edit an existing part", () => {
   const makeDirs = () => ({
     workdir: mkdtempSync(join(tmpdir(), "siu-step-")),
@@ -40,6 +37,31 @@ describe("STEP import — edit an existing part", () => {
         `}`,
       ].join("\n"),
     );
+
+  it("imports a STEP, cuts a hole and exports STEP", async () => {
+    const { workdir, storage } = makeDirs();
+    try {
+      copyFileSync(FIXTURE, join(workdir, "input.step"));
+      const entry = join(workdir, "edit.shape.ts");
+      writeEdit(entry);
+
+      const exec = await executeShapeFile(entry, storage, undefined, { partStats: "full" });
+      expect(exec.status.error).toBeUndefined();
+      expect(exec.status.success).toBe(true);
+      expect(exec.status.partNames).toEqual(["block"]);
+      expect(exec.parts![0].volume).toBeCloseTo(BLOCK - hole(5), 0);
+
+      const out = join(workdir, "edited.step");
+      await exportLastToFile("step", out);
+      const step = readFileSync(out, "utf-8");
+      expect(step).toMatch(/^ISO-10303-21;/);
+      // The input is all planes; the hole is the only cylinder, at r = 5.
+      expect(step).toMatch(/CYLINDRICAL_SURFACE\('',#\d+,5\.\)/);
+    } finally {
+      rmSync(workdir, { recursive: true, force: true });
+      rmSync(storage, { recursive: true, force: true });
+    }
+  });
 
   it("loads an upper-case .STP", async () => {
     const { workdir, storage } = makeDirs();
@@ -101,31 +123,6 @@ describe("STEP import — edit an existing part", () => {
       expect(exec.status.error).toMatch(/main\(\) returned a Promise/);
       expect(exec.status.error).toMatch(/importStep/);
       expect(exec.status.error).not.toMatch(/must return one of/);
-    } finally {
-      rmSync(workdir, { recursive: true, force: true });
-      rmSync(storage, { recursive: true, force: true });
-    }
-  });
-
-  it("imports a STEP, cuts a hole and exports STEP", async () => {
-    const { workdir, storage } = makeDirs();
-    try {
-      copyFileSync(FIXTURE, join(workdir, "input.step"));
-      const entry = join(workdir, "edit.shape.ts");
-      writeEdit(entry);
-
-      const exec = await executeShapeFile(entry, storage, undefined, { partStats: "full" });
-      expect(exec.status.error).toBeUndefined();
-      expect(exec.status.success).toBe(true);
-      expect(exec.status.partNames).toEqual(["block"]);
-      expect(exec.parts![0].volume).toBeCloseTo(BLOCK - hole(5), 0);
-
-      const out = join(workdir, "edited.step");
-      await exportLastToFile("step", out);
-      const step = readFileSync(out, "utf-8");
-      expect(step).toMatch(/^ISO-10303-21;/);
-      // The input is all planes; the hole is the only cylinder, at r = 5.
-      expect(step).toMatch(/CYLINDRICAL_SURFACE\('',#\d+,5\.\)/);
     } finally {
       rmSync(workdir, { recursive: true, force: true });
       rmSync(storage, { recursive: true, force: true });

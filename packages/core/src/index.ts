@@ -20,6 +20,7 @@ import { executeScript } from "./executor";
 export { extractParamsStatic, extractConfigStatic, extractExpectedContactsStatic } from "./executor";
 import { describeFaces, normalizeParts, tessellatePart, type MeshQuality, type PartInput, type PartStatsLevel, type TessellatedPart } from "./tessellate";
 import { exportShapes, exportShapesSplit } from "./exporter";
+import { makeExportSTEP } from "./step-writer";
 import {
   validateParts,
   hasGeometryErrors,
@@ -871,6 +872,10 @@ export async function initCore(
   patchShapeFuseNoOpGuard(replicad);
 
   const replicadExports: Record<string, any> = { ...replicad };
+  // Scripts that call exportSTEP themselves get the version without the
+  // double-freed work session too. The module namespace is read-only, so the
+  // swap happens on this copy, which is what scripts destructure from.
+  replicadExports.exportSTEP = makeExportSTEP(replicad.getOC);
   instrumentReplicadExports(replicadExports);
 
   let lastParts: PartInput[] = [];
