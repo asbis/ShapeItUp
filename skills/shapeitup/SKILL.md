@@ -233,7 +233,7 @@ return [
 ];
 ```
 
-Each part gets its own color in the viewer and becomes a named component in STEP files. Per-part stats (volume, surface area, CoM, bbox, mass) are returned by `get_render_status`.
+Each part gets its own color in the viewer and becomes a named component in STEP files. Per-part stats (volume, surface area, CoM, bbox, mass) are returned by `get_render_status`. Volume, area, CoM and mass are measured only when the file exports a `material`; without one a part reports just its bbox and `bbox centre`, which is not its centre of mass.
 
 Mark mockup / reference parts with `analyze: false` to suppress printability and minFeature warnings for geometry you won't fabricate (motors, pre-bought tubes, collision-check stand-ins):
 

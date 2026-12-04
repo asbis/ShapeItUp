@@ -175,13 +175,19 @@ export interface TessellatedPart {
   edgeGroups?: Uint32Array;
   volume?: number;
   surfaceArea?: number;
+  /**
+   * The measured centroid — only set at `partStats: "full"` (OCCT's volume
+   * properties, or tetrahedron integration of the mesh for a MeshShape).
+   * Never an estimate: when nothing was measured this is undefined, and the
+   * bounding-box centre is on {@link boundsCenter} instead.
+   */
   centerOfMass?: [number, number, number];
   /**
    * The centre of the OCCT bounding box — exactly what `shape.boundingBox.center`
-   * evaluates to in a user's script.
+   * evaluates to in a user's script. Set at every `partStats` level.
    *
-   * Distinct from `centerOfMass`, which is the true centroid when the part was
-   * measured in full and only falls back to this. The viewer's Rotate command
+   * Distinct from `centerOfMass`, which is the true centroid and is only there
+   * when the part was measured in full. The viewer's Rotate command
    * needs the value the FILE will compute, not the one that is geometrically
    * nicer, because the pivot it writes is that expression.
    */
@@ -420,10 +426,12 @@ export interface FaceInfo {
  * from the emitted part. Cheapest; use when the caller only needs geometry
  * for rendering.
  *
- * `"bbox"` (default) — still skip the two OCCT measurement calls, but derive
- * a centerOfMass from the shape's bounding-box centre so assemblies get a
- * usable aggregate CoM without paying the ~200 ms/part B-Rep cost. volume /
- * surfaceArea stay omitted.
+ * `"bbox"` (default) — skip the two OCCT measurement calls; volume /
+ * surfaceArea / centerOfMass stay omitted. The bounding-box centre is still
+ * reported, as `boundsCenter` (every level gets it), and never as a
+ * centerOfMass: on an L-bracket the two are 10.6 mm apart. Today
+ * this measures exactly as little as `"none"`; the name is kept because
+ * callers pass it.
  *
  * `"full"` — pre-partStats behaviour: call both measurement functions and
  * populate volume / surfaceArea / centerOfMass (plus mass if a material is
@@ -462,7 +470,7 @@ export interface TessellateOptions {
    * `tessellatePart` itself (which never calls measureShape*Properties) —
    * co-located here so callers configure all tess-time policy in one place.
    * Default is `"bbox"` (issue #6: skip 2.5 s of B-Rep measurement on a
-   * 14-part assembly; derive CoM from the AABB centre instead).
+   * 14-part assembly; volume / CoM are then simply not reported).
    */
   partStats?: PartStatsLevel;
 }

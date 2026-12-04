@@ -629,6 +629,11 @@ export interface ShapeProperties {
     name: string;
     volume?: number;
     surfaceArea?: number;
+    /**
+     * Measured centroid. Present only when core measured the part
+     * (`partStats: "full"`, which a declared material implies) — never the
+     * bounding-box centre, which is `boundingBox.min`/`max`'s midpoint.
+     */
     centerOfMass?: [number, number, number];
     /**
      * Per-part bounding box. `x`/`y`/`z` remain the SIZE along each axis (back

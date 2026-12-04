@@ -523,7 +523,10 @@ export interface TessellatedPart {
    */
   boundsCenter?: [number, number, number];
   // Geometric properties computed from the original OCCT shape (not the mesh).
-  // Optional because measurement can fail on degenerate geometry.
+  // Only present when the core measured the part (`partStats: "full"`, which a
+  // declared material implies), and even then measurement can fail on
+  // degenerate geometry. centerOfMass is never a bounding-box estimate — that
+  // is `boundsCenter`.
   volume?: number;
   surfaceArea?: number;
   centerOfMass?: [number, number, number];
