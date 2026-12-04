@@ -4728,7 +4728,7 @@ export function registerTools(server: McpServer) {
         return {
           content: [{
             type: "text" as const,
-            text: "Available API reference categories:\n- overview (start here)\n- drawing (2D shapes)\n- sketching (2D → 3D)\n- solids (3D operations)\n- booleans (cut, fuse, intersect)\n- modifications (fillet, chamfer, shell)\n- transforms (translate, rotate, mirror)\n- finders (edge/face selection)\n- export (STEP, STL)\n- examples (complete worked examples)\n- stdlib (mechanical/3D-print helpers: holes, screws, bearings, extrusions, print hints)\n\nCall get_api_reference with a category name for detailed docs, or pass `search` to search across all categories.",
+            text: "Available API reference categories:\n- overview (start here)\n- drawing (2D shapes)\n- sketching (2D → 3D)\n- solids (3D operations)\n- booleans (cut, fuse, intersect)\n- modifications (fillet, chamfer, shell)\n- transforms (translate, rotate, mirror)\n- finders (edge/face selection)\n- export (STEP, STL; importing a STEP to edit it)\n- examples (complete worked examples)\n- stdlib (mechanical/3D-print helpers: holes, screws, bearings, extrusions, print hints)\n\nCall get_api_reference with a category name for detailed docs, or pass `search` to search across all categories.",
           }],
         };
       }
@@ -7901,7 +7901,26 @@ export_shape({ filePath: "assembly.shape.ts", format: "stl", partName: "bolt" })
 // → writes assembly.bolt.stl
 \`\`\`
 
-Runs fully in-process, no VSCode needed.`,
+Runs fully in-process, no VSCode needed.
+
+## Importing STEP — edit an existing part
+
+Import the file like a local module (\`.step\` / \`.stp\`, any case — it is
+bundled as a \`Uint8Array\`) and convert it with the stdlib's synchronous
+\`importStep\`. Then edit and export it like any other shape:
+
+\`\`\`typescript
+import { makeCylinder } from "replicad";
+import { importStep } from "shapeitup";
+import input from "./input.step";
+
+export default function main() {
+  return importStep(input).cut(makeCylinder(3, 50, [10, 5, -1]));
+}
+\`\`\`
+
+Do not use Replicad's \`importSTEP(blob)\`: it is async, and \`main()\` runs
+synchronously. See the \`stdlib\` category for the details.`,
     examples: `# Example Shape Scripts
 
 ## Box with Hole and Fillets
@@ -8557,6 +8576,38 @@ Fusion's "Keep Tools" checkbox has no argument here. A tool that should survive
 keeps its entry in the returned parts list; one that should not, has its entry
 removed. This is what the viewer writes when you select two bodies and press
 Join, Cut or Intersect.
+
+---
+
+## Importing STEP — \`importStep\`
+
+- \`importStep(bytes: Uint8Array | ArrayBuffer | string) → Shape3D\` — synchronous; a \`Solid\` for a one-body file, a \`Compound\` for several
+
+Edit a part you did not model. Import the file like a local module — the
+bundler inlines \`.step\` / \`.stp\` (any case) as a \`Uint8Array\` — and pass
+the bytes in:
+
+\`\`\`typescript
+import { makeCylinder } from "replicad";
+import { importStep } from "shapeitup";
+import input from "./input.step"; // path relative to this .shape.ts
+
+export default function main() {
+  const part = importStep(input);
+  return part.cut(makeCylinder(3, 50, [10, 5, -1])); // through-hole at (10, 5)
+}
+\`\`\`
+
+- Lengths come back in mm whatever unit the file uses. Names and colours in
+  the file are not read — geometry only.
+- Replicad's own \`importSTEP(blob)\` is async and cannot be used: \`main()\`
+  runs synchronously, so an \`async main\` or a returned Promise fails with
+  "main() returned a Promise".
+- There is no feature history. Measure first (return \`importStep(input)\`
+  alone and run \`describe_geometry\`, or read \`shape.boundingBox\`), then
+  select existing faces and edges with finders.
+- Passing a path string (\`importStep("./input.step")\`) throws: it takes the
+  bytes. Saving a new version of the STEP file re-renders the script.
 
 ---
 

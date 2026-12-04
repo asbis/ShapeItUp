@@ -16,6 +16,8 @@ Thumbs.db
 *.stl
 *.step
 *.tsbuildinfo
+# ...except STEP inputs the importStep tests read.
+!packages/core/src/testing/fixtures/*.step
 
 # Claude Code local state
 .claude/plans/

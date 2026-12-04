@@ -1,5 +1,6 @@
 import type { PartInput } from "./tessellate";
 import { generate3MF } from "./3mf";
+import { writeStep } from "./step-writer";
 
 export async function exportShapes(
   parts: PartInput[],
@@ -15,9 +16,11 @@ async function exportPartsCombined(
   replicadModule: any
 ): Promise<ArrayBuffer> {
   if (format === "step") {
+    // Not replicadModule.exportSTEP: that one frees its work session twice
+    // once GC collects it, and the next OCCT call crashes. See step-writer.ts.
     const stepParts = parts.map((p) => ({ shape: p.shape, name: p.name }));
-    const blob: Blob = replicadModule.exportSTEP(stepParts);
-    return blob.arrayBuffer();
+    const bytes = writeStep(replicadModule.getOC(), stepParts);
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   } else if (format === "3mf") {
     return generate3MF(parts);
   } else {

@@ -15,6 +15,7 @@ import {
   renderViewerHtml,
   computeParamEdit,
   isOptionalReexportWarning,
+  SHAPE_BUNDLE_LOADERS,
   type ExportFormat,
   type ParamCommitResult,
   type FaceOpResultMessage,
@@ -1266,8 +1267,9 @@ export class ViewerProvider implements vscode.WebviewViewProvider {
           metafile: true,
           // With the synthetic wrapper the user's file is resolved by its
           // full `.shape.ts` absolute path. esbuild dispatches on the FULL
-          // extension, so map `.shape.ts` and `.shape` explicitly to TS.
-          loader: { ".shape.ts": "ts", ".shape": "ts" },
+          // extension, so map `.shape.ts` and `.shape` explicitly to TS. The
+          // shared map also loads `.step` / `.stp` as bytes for `importStep`.
+          loader: { ...SHAPE_BUNDLE_LOADERS },
           // `sourcemap: "inline"` appends `//# sourceMappingURL=data:...` to
           // the bundle. V8 uses that (together with the `//# sourceURL=`
           // directive the core executor emits) to resolve user-script stack

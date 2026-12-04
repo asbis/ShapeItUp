@@ -1,3 +1,4 @@
+/// <reference path="./step-imports.d.ts" />
 // Ambient typings for the virtual "shapeitup" import source used in .shape.ts
 // files. The runtime executor rewrites `import { ... } from "shapeitup"` to
 // destructure from an injected object — this file just gives the editor's

@@ -55,6 +55,29 @@ export function isOptionalReexportWarning(text: string): boolean {
 }
 
 /**
+ * The per-extension loaders every `.shape.ts` bundler passes to esbuild.
+ *
+ * esbuild dispatches on the FULL extension, so `.shape.ts` needs an explicit
+ * loader; `.shape` covers the form used throughout the skill docs.
+ *
+ * STEP files load as `binary`: `import part from "./input.step"` inlines the
+ * file's bytes as a `Uint8Array`, which the stdlib's synchronous
+ * `importStep(bytes)` turns into a shape. Loader keys are case-sensitive, and
+ * CAD tools write both `part.step` and `PART.STEP`, so both spellings are here.
+ *
+ * The MCP engine and the extension host build their own options rather than
+ * calling `shapeBundleOptions`, so this map is exported for them to share.
+ */
+export const SHAPE_BUNDLE_LOADERS = {
+  ".shape.ts": "ts",
+  ".shape": "ts",
+  ".step": "binary",
+  ".stp": "binary",
+  ".STEP": "binary",
+  ".STP": "binary",
+} as const;
+
+/**
  * esbuild options every `.shape.ts` bundler must agree on, whatever esbuild
  * flavour it runs (native in `@shapeitup/serve`, `esbuild-wasm` in the MCP
  * engine and the VSCode extension host).
@@ -82,9 +105,7 @@ export function shapeBundleOptions(absPath: string, dirname: string, join: (a: s
     external: [...BUNDLE_EXTERNALS],
     platform: "neutral" as const,
     absWorkingDir: dirname,
-    // esbuild dispatches on the FULL extension, so `.shape.ts` needs an
-    // explicit loader; `.shape` covers the form used throughout the skill docs.
-    loader: { ".shape.ts": "ts" as const, ".shape": "ts" as const },
+    loader: { ...SHAPE_BUNDLE_LOADERS },
     // Defaults first so existing resolution is unchanged; the `.shape`
     // fallbacks let `import { makeBed } from "./needle-bed"` find
     // `needle-bed.shape.ts`.

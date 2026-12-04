@@ -73,6 +73,49 @@ describe("executeScript — minimal scripts", () => {
   });
 });
 
+describe("executeScript — main() returning a Promise", () => {
+  // `async function main()` and replicad's async `importSTEP` both hand back a
+  // Promise; the executor never awaits it. The error must say so and point at
+  // the synchronous `importStep`, not fall through to "must return one of".
+  const ASYNC_MESSAGE = /main\(\) returned a Promise[\s\S]*importStep/;
+
+  it("rejects an async main with a message that names importStep", () => {
+    const js = `
+      async function main() { return 1; }
+      export { main as default };
+    `;
+    expect(() => executeScript(js, {}, {})).toThrow(ASYNC_MESSAGE);
+  });
+
+  it("rejects a part whose shape is still a Promise", () => {
+    const importSTEP = async () => ({});
+    const js = `
+      import { importSTEP } from "replicad";
+      function main() { return [{ shape: importSTEP(new Blob([])), name: "input" }]; }
+      export { main as default };
+    `;
+    expect(() => executeScript(js, { importSTEP }, {})).toThrow(ASYNC_MESSAGE);
+  });
+
+  it("silences the abandoned Promise's rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const js = `
+        async function main() { throw new Error("STEP read failed"); }
+        export { main as default };
+      `;
+      expect(() => executeScript(js, {}, {})).toThrow(ASYNC_MESSAGE);
+      // Unhandled rejections are reported after the microtask queue drains.
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
 describe("executeScript — params flow", () => {
   it("uses declared param defaults when no overrides are passed", () => {
     const js = `

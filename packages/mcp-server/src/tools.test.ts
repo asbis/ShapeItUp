@@ -1438,6 +1438,22 @@ describe("getApiReference — stdlib surface area bumps", () => {
   });
 });
 
+describe("getApiReference — importStep", () => {
+  it("keeps importStep in the compact stdlib view agents get by default", async () => {
+    const { getApiReference } = await import("./tools.js");
+    const sigs = extractSignatures(getApiReference("stdlib"), "stdlib");
+    expect(sigs).toMatch(/importStep\(bytes: Uint8Array \| ArrayBuffer \| string\) → Shape3D/);
+  });
+
+  it("points the export category at it, and away from replicad's async importSTEP", async () => {
+    const { getApiReference } = await import("./tools.js");
+    const ref = getApiReference("export");
+    expect(ref).toContain(`import input from "./input.step";`);
+    expect(ref).toContain("importStep(input)");
+    expect(ref).toContain("importSTEP(blob)`: it is async");
+  });
+});
+
 describe("partExtendsBelowBed — below-z=0 rotation hint gating", () => {
   // Real bug it should still catch: a part meant to rest on the bed, mostly
   // above z=0 but rotated so an asymmetric chunk sinks below.

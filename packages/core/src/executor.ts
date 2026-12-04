@@ -240,6 +240,46 @@ export function rewriteImports(js: string): string {
   return code;
 }
 
+const isThenable = (v: any): boolean =>
+  v !== null && (typeof v === "object" || typeof v === "function") && typeof v.then === "function";
+
+/**
+ * Throw a clear error when `main()` handed back a Promise — an `async main`, or
+ * replicad's `importSTEP` / `importSTL` (both async) returned directly. The
+ * executor calls `main()` synchronously, so without this the Promise reaches
+ * `normalizeParts` and fails as "main() must return one of …", which says
+ * nothing about why.
+ *
+ * Each Promise gets a no-op rejection handler first: nothing will ever await
+ * it, and a rejection would otherwise surface later as an unhandled one.
+ */
+export function rejectAsyncResult(result: any): void {
+  const pending: any[] = [];
+  if (isThenable(result)) pending.push(result);
+  else if (Array.isArray(result)) {
+    for (const item of result) {
+      if (isThenable(item)) pending.push(item);
+      else if (item && isThenable(item.shape)) pending.push(item.shape);
+    }
+  }
+  if (pending.length === 0) return;
+  for (const p of pending) {
+    try {
+      p.then(undefined, () => {});
+    } catch {
+      // A thenable with a throwing `then` — nothing to silence.
+    }
+  }
+  throw new Error(
+    `main() returned a Promise. ShapeItUp calls main() synchronously, so an async main(), ` +
+      `await, and replicad's async importSTEP()/importSTL() cannot be used.\n` +
+      `To load a STEP file, import it and use the synchronous importStep from "shapeitup":\n` +
+      `  import part from "./input.step";\n` +
+      `  import { importStep } from "shapeitup";\n` +
+      `  export default function main() { return importStep(part); }`,
+  );
+}
+
 /**
  * Execute a user .shape.ts script (already transpiled/bundled to JS).
  *
@@ -500,6 +540,8 @@ export function executeScript(
     shapeitupExports,
     paramOverrides || null
   );
+
+  rejectAsyncResult(result);
 
   // Resolve the script-level `export const material = ...` via the shared
   // resolver (also used per-part inside `normalizeParts`). Unknown strings

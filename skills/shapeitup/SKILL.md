@@ -27,6 +27,7 @@ This skill gives you breadth: what to call, when, how. For depth (full signature
 - [Finders](#finders)
 - [Memory Management](#memory-management)
 - [Multi-File & Assemblies](#multi-file--assemblies)
+- [Editing an existing STEP file](#editing-an-existing-step-file)
 - [Export Decision Table](#export-decision-table)
 - [Complete Examples](#complete-examples)
 
@@ -703,6 +704,29 @@ Both args also exist on `verify_shape` (as `acceptedPairs` / `pressFitThreshold`
 ### `preview_shape` with local imports
 
 `preview_shape` runs a snippet without writing it to the workspace. By default the temp file lives in isolated globalStorage — `./foo.shape` imports won't resolve. Pass `workingDir: "."` (or the workspace root absolute path) to make the snippet's relative imports work.
+
+---
+
+## Editing an existing STEP file
+
+Import the file like a local module, then turn its bytes into a shape with `importStep` from the stdlib. The result is an ordinary shape: cut, fuse, fillet and export it like anything you built yourself.
+
+```typescript
+import { makeCylinder } from "replicad";
+import { importStep } from "shapeitup";
+import input from "./input.step"; // .step / .stp, any case — bundled as a Uint8Array
+
+export default function main() {
+  const part = importStep(input);
+  return part.cut(makeCylinder(3, 50, [10, 5, -1])); // through-hole at (10, 5)
+}
+```
+
+- `importStep(bytes)` returns a `Solid` for a one-body file and a `Compound` for several. Lengths are in mm whatever unit the file was written in. Only geometry comes across: names and colours in the file are dropped.
+- The path is relative to the `.shape.ts`, like any local import. Saving a new version of the STEP re-renders the script.
+- **Do not use Replicad's `importSTEP(blob)`.** It is async, and `main()` runs synchronously, so an `async main()` or a returned Promise fails with "main() returned a Promise".
+- There is no feature history to edit. Before changing a part, find out where things are: return `importStep(input)` on its own, then use `describe_geometry` / `render_preview`, or `shape.boundingBox` in the script. Select existing faces and edges with [finders](#finders).
+- Write the result with `export_shape({ format: "step" })`.
 
 ---
 
