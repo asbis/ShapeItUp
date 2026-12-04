@@ -33,14 +33,15 @@ import * as pins from "./pins";
 import * as cradles from "./cradles";
 import * as standardsRaw from "./standards";
 import { guardUnknownKeys } from "./standards";
-import { ensureFinderAndPatched } from "./finder-patch";
+import { ensureFinderPatched } from "./finder-patch";
 import { ensureThreadGuardPatched } from "./threads-patch";
 
 // Patch Replicad's EdgeFinder/FaceFinder `.and()` to accept a single callback
-// in addition to the documented array form. Idempotent, safe to call before
-// OCCT is loaded (the patch only mutates class prototypes on the replicad
-// module). See finder-patch.ts for the full rationale.
-ensureFinderAndPatched();
+// in addition to the documented array form, and add the `.or()` it lacks.
+// Idempotent, safe to call before OCCT is loaded (the patch only mutates class
+// prototypes on the replicad module). See finder-patch.ts for the full
+// rationale.
+ensureFinderPatched();
 
 // Patch `_3DShape.prototype.fuse` / `.cut` to throw at call time (with a clear
 // message naming the fuse-safe alternatives) when either operand is a

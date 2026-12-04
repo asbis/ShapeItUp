@@ -16,7 +16,7 @@ import type {
   PreviewTargetReport,
 } from "@shapeitup/shared";
 import { faceTargetFinder, resolveFaceTarget } from "./face-target";
-import { executeScript } from "./executor";
+import { createScriptConsole, executeScript } from "./executor";
 export { extractParamsStatic, extractConfigStatic, extractExpectedContactsStatic } from "./executor";
 import { describeFaces, normalizeParts, tessellatePart, type MeshQuality, type PartInput, type PartStatsLevel, type TessellatedPart } from "./tessellate";
 import { exportShapes, exportShapesSplit } from "./exporter";
@@ -171,6 +171,12 @@ export interface ExecutionResult {
    * declares no `sim`.
    */
   sim?: unknown;
+  /**
+   * What the script printed through `console.*`, bounded — see
+   * createScriptConsole. Empty when it printed nothing. When execute() throws,
+   * read it from {@link Core.lastConsoleOutput} instead.
+   */
+  consoleOutput: string[];
 }
 
 /**
@@ -779,6 +785,13 @@ export interface Core {
        * numbers (e.g. an aggregator computing total mass / CoM).
        */
       partStats?: PartStatsLevel;
+      /**
+       * Measure a single-part result in full (volume, area, centre of mass)
+       * when `partStats` is not given. One part costs one measurement, so a
+       * caller that reports numbers (the MCP server) can afford it; the viewer
+       * leaves it off and keeps its fast path.
+       */
+      measureSinglePart?: boolean;
       /** See the matching field on the implementation. */
       previewOp?: PreviewFaceOp;
       /** See {@link PreviewCombine} — a combine applied without writing it. */
@@ -809,6 +822,12 @@ export interface Core {
    * pointer. Uses the cached OCCT module — callers don't have to thread `oc`.
    */
   resolveError(e: unknown): string;
+  /**
+   * The console output of the most recent execute() — the same lines as
+   * `ExecutionResult.consoleOutput`, but also there when execute() threw,
+   * which is when a script's own logging matters most.
+   */
+  lastConsoleOutput(): string[];
   /** Free OCCT handles from the last execution. Called automatically on each execute(). */
   cleanup(): void;
 }
@@ -874,6 +893,7 @@ export async function initCore(
   instrumentReplicadExports(replicadExports);
 
   let lastParts: PartInput[] = [];
+  let lastScriptConsole: ReturnType<typeof createScriptConsole> | undefined;
 
   function cleanup() {
     for (const part of lastParts) {
@@ -1172,6 +1192,7 @@ export async function initCore(
       onPart?: (part: TessellatedPart, index: number, total: number) => void;
       meshQuality?: MeshQuality;
       partStats?: PartStatsLevel;
+      measureSinglePart?: boolean;
       /**
        * Apply a face operation to the result of `main()` without it being in
        * the source. Drives the viewer's live preview — see applyPreviewOp.
@@ -1203,8 +1224,12 @@ export async function initCore(
       | { strict?: boolean; meshQuality?: MeshQuality }
       | undefined;
     let scriptSim: unknown;
+    const scriptConsole = createScriptConsole();
+    lastScriptConsole = scriptConsole;
     try {
-      const execResult = executeScript(js, replicadExports, shapeitupStdlib, paramOverrides);
+      const execResult = executeScript(
+        js, replicadExports, shapeitupStdlib, paramOverrides, undefined, scriptConsole.console,
+      );
       result = execResult.result;
       params = execResult.params;
       material = execResult.material;
@@ -1357,8 +1382,13 @@ export async function initCore(
     // for mass by declaring a material.
     const hasMaterial =
       !!material || parts.some((p) => !!(p as { material?: unknown }).material);
+    // `measureSinglePart` is the same trade made for a single part: one
+    // measurement, and without it an agent asking "what is this part's
+    // volume?" had to export a BOM to find out.
+    const measureAll =
+      hasMaterial || (streaming?.measureSinglePart === true && parts.length === 1);
     const partStats: PartStatsLevel =
-      streaming?.partStats ?? (hasMaterial ? "full" : "bbox");
+      streaming?.partStats ?? (measureAll ? "full" : "bbox");
     // Tessellate + measure + emit each part before moving to the next, so
     // `onPart` callers can stream to the viewer as the worker goes.
     for (let i = 0; i < parts.length; i++) {
@@ -1488,6 +1518,7 @@ export async function initCore(
       material,
       cutAtOutcomes,
       sim: scriptSim,
+      consoleOutput: scriptConsole.lines(),
     };
   }
 
@@ -1526,6 +1557,7 @@ export async function initCore(
     exportLastSplit,
     replicad: () => replicad,
     resolveError: (e: unknown) => resolveWasmException(e, oc),
+    lastConsoleOutput: () => lastScriptConsole?.lines() ?? [],
     cleanup,
   };
 }
